@@ -1,0 +1,43 @@
+{
+  "name": "youtube-ai-summarizer",
+  "version": "1.0.0",
+  "description": "AI-powered summarization of YouTube videos using OpenAI",
+  "main": "build.js",
+  "scripts": {
+    "build": "node build.js build",
+    "serve": "node build.js serve",
+    "watch": "node build.js watch",
+    "dev": "npm run watch",
+    "package": "npm run build",
+    "clean": "rm -rf build dist node_modules",
+    "lint": "eslint *.js",
+    "test": "echo \"No tests specified\" && exit 0"
+  },
+  "keywords": [
+    "youtube",
+    "ai",
+    "summarizer",
+    "openai",
+    "chrome-extension",
+    "transcript",
+    "summary"
+  ],
+  "author": "YouTube AI Summarizer Team",
+  "license": "MIT",
+  "devDependencies": {
+    "archiver": "^5.3.1",
+    "chokidar": "^3.5.3",
+    "eslint": "^8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/youtube-ai-summarizer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/your-username/youtube-ai-summarizer/issues"
+  },
+  "homepage": "https://github.com/your-username/youtube-ai-summarizer#readme",
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

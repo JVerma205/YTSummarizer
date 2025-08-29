@@ -175,6 +175,15 @@ class PopupController {
         throw new Error(transcriptResponse.error || 'Failed to fetch transcript');
       }
 
+      // Check if transcript was generated vs fetched
+      if (transcriptResponse.data && transcriptResponse.data.fromMetadata) {
+        this.setStatus('Summary created from video info 📋', true);
+      } else if (transcriptResponse.data && transcriptResponse.data.generated) {
+        this.setStatus('Transcript generated with AI ✨', true);
+      } else {
+        this.setStatus('Transcript fetched from YouTube', true);
+      }
+
       // Summarize video
       this.setStatus('Generating summary...', true);
       const summaryResponse = await this.sendMessage({
@@ -276,6 +285,15 @@ class PopupController {
     // Display brief summary
     if (summaryData.briefSummary) {
       this.summaryBrief.textContent = summaryData.briefSummary;
+    }
+
+    // Add note if summary is from metadata
+    if (summaryData.fromMetadata) {
+      const note = document.createElement('div');
+      note.className = 'metadata-note';
+      note.innerHTML = '📋 <em>This summary was created from video title and description since captions are not available.</em>';
+      note.style.cssText = 'margin: 10px 0; padding: 8px; background: #e3f2fd; border-left: 3px solid #2196f3; font-size: 12px; color: #1565c0;';
+      this.summaryBrief.parentNode.insertBefore(note, this.summaryBrief.nextSibling);
     }
 
     // Display detailed summary

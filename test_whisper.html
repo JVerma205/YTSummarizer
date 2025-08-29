@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Whisper Integration Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        #console {
+            background: #000;
+            color: #0f0;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: monospace;
+            height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>YouTube AI Summarizer - Whisper Integration Test</h1>
+        
+        <div class="info">
+            <strong>Testing Video:</strong> https://www.youtube.com/watch?v=Cex43mYuroA
+        </div>
+
+        <button onclick="testTranscriptFetching()">Test YouTube Transcript Fetching</button>
+        <button onclick="testAudioExtraction()">Test Audio URL Extraction</button>
+        <button onclick="clearConsole()">Clear Console</button>
+
+        <div id="console"></div>
+    </div>
+
+    <script>
+        const videoId = 'Cex43mYuroA';
+        const consoleDiv = document.getElementById('console');
+
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : 'ℹ️';
+            consoleDiv.textContent += `[${timestamp}] ${prefix} ${message}\n`;
+            consoleDiv.scrollTop = consoleDiv.scrollHeight;
+        }
+
+        function clearConsole() {
+            consoleDiv.textContent = '';
+        }
+
+        // Test YouTube transcript fetching (current methods)
+        async function testTranscriptFetching() {
+            log('=== Testing YouTube Transcript Fetching ===');
+            
+            const endpoints = [
+                `https://www.youtube.com/api/timedtext?type=list&v=${videoId}`,
+                `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&fmt=json3`,
+                `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&fmt=srv3`,
+                `https://www.youtube.com/api/timedtext?v=${videoId}&fmt=json3&tlang=en`
+            ];
+
+            for (const endpoint of endpoints) {
+                try {
+                    log(`Testing: ${endpoint}`);
+                    const response = await fetch(endpoint);
+                    const text = await response.text();
+                    
+                    if (response.ok && text.length > 10) {
+                        log(`✅ Success! Status: ${response.status}, Length: ${text.length}`, 'success');
+                        log(`Preview: ${text.substring(0, 200)}...`);
+                        return; // Found working endpoint
+                    } else {
+                        log(`❌ Failed: Status ${response.status}, Length: ${text.length}`, 'error');
+                    }
+                } catch (error) {
+                    log(`❌ Error: ${error.message}`, 'error');
+                }
+            }
+            
+            log('❌ All YouTube transcript methods failed', 'error');
+        }
+
+        // Test audio URL extraction
+        async function testAudioExtraction() {
+            log('=== Testing Audio URL Extraction ===');
+            
+            try {
+                // Method 1: get_video_info
+                log('Testing Method 1: get_video_info endpoint');
+                const infoUrl = `https://www.youtube.com/get_video_info?video_id=${videoId}`;
+                
+                try {
+                    const response = await fetch(infoUrl);
+                    const data = await response.text();
+                    
+                    log(`Response status: ${response.status}`);
+                    log(`Response length: ${data.length}`);
+                    
+                    if (data.length > 100) {
+                        log(`Preview: ${data.substring(0, 200)}...`);
+                        
+                        const params = new URLSearchParams(data);
+                        const playerResponse = params.get('player_response');
+                        
+                        if (playerResponse) {
+                            log('✅ Found player_response', 'success');
+                            try {
+                                const playerData = JSON.parse(playerResponse);
+                                const formats = playerData?.streamingData?.adaptiveFormats || [];
+                                log(`Found ${formats.length} formats`);
+                                
+                                const audioFormat = formats.find(format => 
+                                    format.mimeType && 
+                                    format.mimeType.includes('audio') && 
+                                    format.url
+                                );
+                                
+                                if (audioFormat) {
+                                    log(`✅ Found audio format: ${audioFormat.mimeType}`, 'success');
+                                    log(`Audio URL: ${audioFormat.url.substring(0, 100)}...`);
+                                    return audioFormat.url;
+                                } else {
+                                    log('❌ No audio format found', 'error');
+                                }
+                            } catch (parseError) {
+                                log(`❌ Failed to parse player_response: ${parseError.message}`, 'error');
+                            }
+                        } else {
+                            log('❌ No player_response found', 'error');
+                        }
+                    } else {
+                        log('❌ Response too short or empty', 'error');
+                    }
+                } catch (error) {
+                    log(`❌ Method 1 failed: ${error.message}`, 'error');
+                }
+
+                // Method 2: Watch page parsing
+                log('\nTesting Method 2: Watch page parsing');
+                try {
+                    const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+                    const response = await fetch(watchUrl);
+                    const html = await response.text();
+                    
+                    log(`Response status: ${response.status}`);
+                    log(`HTML length: ${html.length}`);
+                    
+                    // Look for streaming data
+                    const streamingDataRegex = /"streamingData":\s*(\{[^}]+\})/;
+                    const match = html.match(streamingDataRegex);
+                    
+                    if (match) {
+                        log('✅ Found streaming data match', 'success');
+                        try {
+                            const streamingData = JSON.parse(match[1]);
+                            const formats = streamingData?.adaptiveFormats || [];
+                            log(`Found ${formats.length} formats`);
+                            
+                            const audioFormat = formats.find(format => 
+                                format.mimeType && 
+                                format.mimeType.includes('audio') && 
+                                format.url
+                            );
+                            
+                            if (audioFormat) {
+                                log(`✅ Found audio format: ${audioFormat.mimeType}`, 'success');
+                                log(`Audio URL: ${audioFormat.url.substring(0, 100)}...`);
+                                return audioFormat.url;
+                            } else {
+                                log('❌ No audio format found in streaming data', 'error');
+                            }
+                        } catch (parseError) {
+                            log(`❌ Failed to parse streaming data: ${parseError.message}`, 'error');
+                        }
+                    } else {
+                        log('❌ No streaming data found in HTML', 'error');
+                    }
+                } catch (error) {
+                    log(`❌ Method 2 failed: ${error.message}`, 'error');
+                }
+
+                log('❌ All audio extraction methods failed', 'error');
+                log('This indicates that direct audio extraction from YouTube is blocked by CORS or other restrictions.', 'error');
+                log('A server-side solution would be needed for Whisper integration.', 'info');
+                
+            } catch (error) {
+                log(`❌ Unexpected error: ${error.message}`, 'error');
+            }
+        }
+
+        // Auto-run tests on page load
+        window.addEventListener('load', () => {
+            log('YouTube AI Summarizer - Whisper Integration Test Started');
+            log('Click the buttons above to run specific tests');
+        });
+    </script>
+</body>
+</html>

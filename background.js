@@ -51,7 +51,9 @@ class YouTubeAISummarizer {
           break;
 
         case 'getTranscript':
+          console.log('Getting transcript for video:', message.videoId, 'language:', message.language);
           const transcript = await this.getTranscript(message.videoId, message.language);
+          console.log('Transcript fetched successfully:', transcript ? 'Yes' : 'No');
           sendResponse({ success: true, data: transcript });
           break;
 
@@ -152,40 +154,119 @@ class YouTubeAISummarizer {
   }
 
   async getTranscript(videoId, preferredLanguage = 'en') {
+    console.log(`[getTranscript] Starting for video ${videoId}, language: ${preferredLanguage}`);
+    
     // Check cache first
     const cacheKey = `transcript_${videoId}_${preferredLanguage}`;
     const cached = await this.getCachedSummary(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      console.log('[getTranscript] Found cached transcript');
+      return cached;
+    }
 
-    try {
-      // Fetch transcript from YouTube's timedtext API
-      const transcript = await this.fetchYouTubeTranscript(videoId, preferredLanguage);
-      
-      // Cache the transcript
-      await this.saveToStorage(cacheKey, {
-        data: transcript,
-        timestamp: Date.now()
-      });
+    // Try multiple methods to get transcript
+    const methods = [
+      { name: 'V2-preferred', fn: () => this.fetchYouTubeTranscriptV2(videoId, preferredLanguage) },
+      { name: 'V2-en', fn: () => this.fetchYouTubeTranscriptV2(videoId, 'en') },
+      { name: 'V2-null', fn: () => this.fetchYouTubeTranscriptV2(videoId, null) },
+      { name: 'V1-preferred', fn: () => this.fetchYouTubeTranscript(videoId, preferredLanguage) },
+      { name: 'V1-en', fn: () => this.fetchYouTubeTranscript(videoId, 'en') },
+      { name: 'V1-en-US', fn: () => this.fetchYouTubeTranscript(videoId, 'en-US') },
+      { name: 'V1-auto', fn: () => this.fetchYouTubeTranscript(videoId, 'auto') }
+    ];
 
-      return transcript;
-    } catch (error) {
-      // Try fallback languages
-      const fallbackLanguages = ['en', 'en-US', 'auto'];
-      for (const lang of fallbackLanguages) {
-        if (lang === preferredLanguage) continue;
-        try {
-          const transcript = await this.fetchYouTubeTranscript(videoId, lang);
+    for (const method of methods) {
+      try {
+        console.log(`[getTranscript] Trying method: ${method.name}`);
+        const transcript = await method.fn();
+        if (transcript && transcript.fullText && transcript.fullText.trim().length > 0) {
+          console.log(`[getTranscript] Success with ${method.name}, text length: ${transcript.fullText.length}`);
+          // Cache successful result
           await this.saveToStorage(cacheKey, {
             data: transcript,
             timestamp: Date.now()
           });
           return transcript;
-        } catch (fallbackError) {
-          continue;
+        } else {
+          console.log(`[getTranscript] ${method.name} returned empty transcript`);
         }
+      } catch (error) {
+        console.log(`[getTranscript] ${method.name} failed:`, error.message);
+        continue;
       }
-      throw new Error('No transcript available for this video');
     }
+    
+    console.error('[getTranscript] All methods failed');
+    throw new Error('No transcript available for this video');
+  }
+
+  async fetchYouTubeTranscriptV2(videoId, language) {
+    // Try alternative transcript endpoints
+    const endpoints = [
+      `https://www.youtube.com/api/timedtext?v=${videoId}&lang=${language || 'en'}&fmt=json3`,
+      `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&fmt=json3`,
+      `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en-US&fmt=json3`,
+      `https://www.youtube.com/api/timedtext?v=${videoId}&fmt=json3&tlang=${language || 'en'}`,
+      `https://www.youtube.com/api/timedtext?v=${videoId}&fmt=srv3&lang=${language || 'en'}`,
+      `https://www.youtube.com/api/timedtext?v=${videoId}&fmt=srv3&lang=en`
+    ];
+
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint);
+        if (response.ok) {
+          const data = await response.text();
+          
+          // Try to parse as JSON first
+          try {
+            const jsonData = JSON.parse(data);
+            if (jsonData.events) {
+              return this.processTranscriptData(jsonData);
+            }
+          } catch (jsonError) {
+            // If not JSON, try parsing as XML
+            if (data.includes('<text')) {
+              return this.parseTranscriptXml(data);
+            }
+          }
+        }
+      } catch (error) {
+        console.log(`Endpoint ${endpoint} failed:`, error.message);
+        continue;
+      }
+    }
+    
+    throw new Error('No transcript found with alternative methods');
+  }
+
+  parseTranscriptXml(xml) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xml, 'text/xml');
+    const textElements = doc.querySelectorAll('text');
+    
+    const segments = [];
+    let fullText = '';
+    
+    for (const element of textElements) {
+      const start = parseFloat(element.getAttribute('start')) || 0;
+      const duration = parseFloat(element.getAttribute('dur')) || 0;
+      const text = element.textContent.trim();
+      
+      if (text) {
+        segments.push({
+          start: start,
+          duration: duration,
+          text: text
+        });
+        fullText += text + ' ';
+      }
+    }
+    
+    return {
+      segments,
+      fullText: fullText.trim(),
+      language: 'unknown'
+    };
   }
 
   async fetchYouTubeTranscript(videoId, language) {
